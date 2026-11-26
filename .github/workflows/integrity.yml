@@ -1,0 +1,27 @@
+name: Integrity
+
+# Detects (it cannot prevent) a commit that changes or deletes a stored capture. History itself is
+# protected by a branch rule that blocks force pushes and deletion.
+on:
+  push:
+  schedule:
+    - cron: '23 5 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  integrity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+      - run: node verify.mjs
+      - name: Captures are append-only across all history
+        run: bash check-append-only.sh HEAD

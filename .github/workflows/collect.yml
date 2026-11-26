@@ -1,0 +1,55 @@
+name: Collect availability
+
+# GitHub runs schedules late and sometimes skips them, hence twice an hour. The script itself decides
+# whether anything needs storing.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Store a capture even if nothing changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: collect
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        run: node --test
+      - name: Collect
+        run: node collect.mjs ${{ inputs.force && '--force --label manual' || '' }}
+      - name: Store new captures
+        run: |
+          if [ -z "$(git status --porcelain captures)" ]; then
+            echo "No new capture."
+            exit 0
+          fi
+          if git status --porcelain captures | grep -qv '^??'; then
+            echo "A stored capture was modified. Refusing to commit."
+            exit 1
+          fi
+          node verify.mjs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add captures
+          git commit -m "Capture $(date -u +%Y-%m-%dT%H:%MZ)"
+          for attempt in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep 10
+          done
+          echo "Push failed."
+          exit 1
